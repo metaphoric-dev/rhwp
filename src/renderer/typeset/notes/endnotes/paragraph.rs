@@ -144,6 +144,23 @@ impl TypesetEngine {
                 .unwrap_or(st.layout.body_area.width);
             let fmt =
                 self.format_endnote_paragraph(en_para, Some(&composed), &styles, Some(en_col_w));
+            if self.reflowed_endnote_keep_with_next_overflows(
+                st,
+                paragraphs,
+                styles,
+                measured_tables,
+                reflow_fit::KeptEndnoteParagraph {
+                    paragraph: en_para,
+                    para_index: en_para_idx,
+                    future: &en_ctrl.paragraphs[ep_idx + 1..],
+                    column_width: en_col_w,
+                    starts_note_after_another: ep_idx == 0 && en_ref_idx > 0,
+                },
+            ) {
+                st.advance_column_or_new_page();
+                prev_en_bottom_vpos = None;
+                prev_en_content_bottom_vpos = None;
+            }
             if self.typeset_endnote_flow_tables(
                 st,
                 paragraphs,

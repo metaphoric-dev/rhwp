@@ -25,6 +25,10 @@ fn stored_row_position(paragraph: &Paragraph, row: usize) -> Option<i32> {
     }
 }
 
+pub(in crate::renderer::typeset) fn has_stored_row_position(paragraph: &Paragraph) -> bool {
+    (0..paragraph.line_segs.len()).any(|row| stored_row_position(paragraph, row).is_some())
+}
+
 fn page_first_row(items: &[PageItem]) -> Option<(usize, usize)> {
     items.iter().find_map(|item| match item {
         PageItem::PartialParagraph {
@@ -193,7 +197,7 @@ impl TypesetEngine {
 
 /// 「다음 문단과 함께」 판단에서 한 번에 묶어 보는 문단 수의 상한.
 /// 제목이 몇 단계 이어진 경우만 다루며, 긴 연쇄는 한 쪽에 들어가지 않으므로 더 보지 않는다.
-const KEEP_WITH_NEXT_CHAIN_LIMIT: usize = 8;
+pub(in crate::renderer::typeset) const KEEP_WITH_NEXT_CHAIN_LIMIT: usize = 8;
 
 fn line_heights_px(paragraph: &Paragraph, dpi: f64) -> f64 {
     paragraph
@@ -287,9 +291,7 @@ impl TypesetEngine {
         if !keeps(para) {
             return Ok(());
         }
-        let stored =
-            |p: &Paragraph| (0..p.line_segs.len()).any(|row| stored_row_position(p, row).is_some());
-        if stored(para) {
+        if has_stored_row_position(para) {
             return Ok(());
         }
         // 다음 문단이 쪽·구역 나누기로 시작하면 어차피 다음 쪽에 놓이므로 함께 둘 대상이 없다.

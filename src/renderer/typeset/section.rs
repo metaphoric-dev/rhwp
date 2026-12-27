@@ -17,6 +17,9 @@ mod entry;
 mod finalize;
 mod flow;
 mod heading;
+pub(in crate::renderer::typeset) use heading::{
+    has_stored_row_position, KEEP_WITH_NEXT_CHAIN_LIMIT,
+};
 mod post_flow;
 mod stored_reset;
 pub(super) mod table_slice;

@@ -1,5 +1,6 @@
 //! 저장 줄의 실제 흐름 예약과 점유 결과로 미주의 fit을 확인한다.
 
+use crate::renderer::typeset::section::{has_stored_row_position, KEEP_WITH_NEXT_CHAIN_LIMIT};
 use crate::renderer::typeset::{
     ColumnBreakType, FormattedParagraph, MeasuredTable, PageItem, Paragraph, ResolvedStyleSet,
     TypesetEngine, TypesetState,
@@ -40,6 +41,39 @@ impl EndnotePrefixFit {
             Self::Overflow => None,
         }
     }
+}
+
+/// 미주 단에 지금 싣는 문단과, 같은 미주에서 뒤따르는 문단들.
+pub(super) struct KeptEndnoteParagraph<'a> {
+    pub(super) paragraph: &'a Paragraph,
+    pub(super) para_index: usize,
+    pub(super) future: &'a [Paragraph],
+    pub(super) column_width: f64,
+    pub(super) starts_note_after_another: bool,
+}
+
+/// `paragraph` 와 같은 단에 있어야 하는 뒤 문단들. 저장 줄 위치가 있는 문단의 쪽 배치 근거는
+/// 저장 값이므로 `None` 이다.
+fn kept_successors<'a>(
+    styles: &ResolvedStyleSet,
+    paragraph: &Paragraph,
+    future: &'a [Paragraph],
+) -> Option<&'a [Paragraph]> {
+    let style = |p: &Paragraph| styles.para_styles.get(p.para_shape_id as usize);
+    let keeps = |p: &Paragraph| style(p).is_some_and(|s| s.keep_with_next);
+    if !keeps(paragraph) || has_stored_row_position(paragraph) {
+        return None;
+    }
+    let chained = future
+        .iter()
+        .take(KEEP_WITH_NEXT_CHAIN_LIMIT - 1)
+        .take_while(|p| keeps(p))
+        .count();
+    let group = &future[..future.len().min(chained + 1)];
+    let breaks_before = |p: &Paragraph| {
+        p.column_type != ColumnBreakType::None || style(p).is_some_and(|s| s.page_break_before)
+    };
+    (!group.is_empty() && !group.iter().any(breaks_before)).then_some(group)
 }
 
 impl TypesetEngine {
@@ -179,6 +213,62 @@ impl TypesetEngine {
         )
         .and_then(|geometry| geometry.occupied_bottom)
         .is_some_and(|bottom| bottom > available)
+    }
+
+    /// 본문의 「다음 문단과 함께」와 같은 계약: 묶음과 다음 문단의 첫 줄이 이 단에는 함께 들어가지
+    /// 않고 빈 단에는 들어가면 `true`.
+    pub(super) fn reflowed_endnote_keep_with_next_overflows(
+        &self,
+        st: &TypesetState,
+        paragraphs: &[Paragraph],
+        styles: &ResolvedStyleSet,
+        measured_tables: &[MeasuredTable],
+        note: KeptEndnoteParagraph<'_>,
+    ) -> bool {
+        if st.current_items.is_empty() {
+            return false;
+        }
+        let Some((last, kept)) = kept_successors(styles, note.paragraph, note.future)
+            .and_then(|group| group.split_last())
+        else {
+            return false;
+        };
+        let available = st.available_height();
+        let Some(column) = self.measure_endnote_column_with_item(
+            st,
+            paragraphs,
+            styles,
+            available,
+            note.column_width,
+            None,
+            true,
+            None,
+            measured_tables,
+        ) else {
+            return false;
+        };
+        let gap = if note.starts_note_after_another {
+            crate::renderer::hwpunit_to_px(st.endnote_between_notes_hu.max(0), self.dpi)
+        } else {
+            0.0
+        };
+        let origin = crate::renderer::endnote_spacing::origin_after_gap(
+            column.flow_bottom,
+            column.occupied_bottom,
+            gap,
+        );
+        let format = |p: &Paragraph| {
+            let composed = crate::renderer::composer::compose_paragraph_in_context(p, styles);
+            self.format_endnote_paragraph(p, Some(&composed), styles, Some(note.column_width))
+        };
+        let first_unit = format(last);
+        let need = std::iter::once(note.paragraph)
+            .chain(kept)
+            .map(|p| format(p).total_height)
+            .sum::<f64>()
+            + first_unit.spacing_before
+            + first_unit.line_heights.first().copied().unwrap_or(0.0);
+        origin + need > available && need <= st.base_available_height()
     }
 
     /// 자동 분할 후보 전체가 실제로 들어가면 저장 누계의 컷을 취소한다.
