@@ -54,6 +54,30 @@ fn endnote_leading_space_count(para: &Paragraph) -> usize {
         .count()
 }
 
+/// 번호를 첫 문단 앞에 붙여 그리는 미주인가.
+///
+/// 번호 control 이 첫 문단 선두(앞 공백 뒤 포함)에 있거나 미주에 control 이 아예 없을 때만
+/// 붙인다. 뒤 문단이나 글 뒤에 있으면 그 자리에 그린다(`project_endnote_auto_numbers`).
+pub(crate) fn endnote_number_is_prefixed(endnote: &crate::model::footnote::Endnote) -> bool {
+    let is_number = |control: &Control| {
+        matches!(control, Control::AutoNumber(number)
+            if number.number_type == crate::model::control::AutoNumberType::Endnote)
+    };
+    let leads = endnote.paragraphs.first().is_some_and(|para| {
+        let leading_spaces = endnote_leading_space_count(para);
+        para.controls
+            .iter()
+            .zip(para.control_text_positions())
+            .any(|(control, position)| is_number(control) && position <= leading_spaces)
+    });
+    leads
+        || !endnote
+            .paragraphs
+            .iter()
+            .flat_map(|para| &para.controls)
+            .any(is_number)
+}
+
 /// 미주 첫 문단 앞에 붙여 그리는 번호 글자(`1) `).
 fn endnote_marker_prefix(endnote: &crate::model::footnote::Endnote) -> String {
     let mut prefix = format_endnote_marker_text(endnote);
@@ -74,6 +98,9 @@ pub(crate) fn endnote_first_para_render_offset(
     endnote: &crate::model::footnote::Endnote,
     char_offset: usize,
 ) -> usize {
+    if !endnote_number_is_prefixed(endnote) {
+        return char_offset;
+    }
     let leading_spaces = endnote
         .paragraphs
         .first()
@@ -85,6 +112,9 @@ pub(in crate::renderer::typeset) fn prepend_endnote_marker_text(
     para: &mut Paragraph,
     endnote: &crate::model::footnote::Endnote,
 ) {
+    if !endnote_number_is_prefixed(endnote) {
+        return;
+    }
     // 미주 번호는 렌더 시점에 가상 텍스트로 붙이므로, line_segs/char_shapes도
     // 같은 UTF-16 stream 기준으로 함께 밀어야 한다.
     let leading_spaces = endnote_leading_space_count(para);

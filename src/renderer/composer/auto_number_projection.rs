@@ -110,6 +110,12 @@ pub(crate) fn project_caption(composed: &mut ComposedParagraph, para: &Paragraph
     });
 }
 
+/// 번호를 앞에 붙이지 않은 미주(`endnote_number_is_prefixed` 거짓)의 문단에서 번호를
+/// control 자리에 표시한다. 앞에 붙인 미주에 쓰면 번호가 두 번 나온다.
+pub(crate) fn project_endnote(composed: &mut ComposedParagraph, para: &Paragraph) {
+    project_where(composed, para, |kind| kind == AutoNumberType::Endnote);
+}
+
 fn project_where(
     composed: &mut ComposedParagraph,
     para: &Paragraph,

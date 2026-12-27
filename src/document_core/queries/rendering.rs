@@ -9640,6 +9640,36 @@ impl DocumentCore {
         Ok(tree)
     }
 
+    /// 쪽 나눔이 만든 미주 문단 하나를 조합한다. 번호를 첫 문단 앞에 붙이지 않은 미주는
+    /// 번호 control 자리에 번호를 표시한다.
+    fn compose_endnote_paragraph(
+        &self,
+        sec_idx: usize,
+        local_index: usize,
+        paragraph: &Paragraph,
+    ) -> crate::renderer::composer::ComposedParagraph {
+        let mut composed =
+            crate::renderer::composer::compose_paragraph_in_context(paragraph, &self.styles);
+        let note = self
+            .pagination
+            .get(sec_idx)
+            .and_then(|pr| pr.endnote_para_sources.get(local_index))
+            .and_then(|source| {
+                let host = self
+                    .section_render_paragraphs(source.section_index)
+                    .get(source.para_index)?;
+                crate::renderer::pagination::resolve_endnote_at(
+                    host,
+                    source.control_index,
+                    &source.cell_path,
+                )
+            });
+        if note.is_some_and(|note| !crate::renderer::typeset::endnote_number_is_prefixed(note)) {
+            crate::renderer::composer::project_endnote_auto_numbers(&mut composed, paragraph);
+        }
+        composed
+    }
+
     /// 페이지 렌더 트리를 빌드한다.
     pub(crate) fn build_page_tree(&self, page_num: u32) -> Result<PageRenderTree, HwpError> {
         self.build_page_tree_with_header_footer_override(page_num, None, true)
@@ -9929,7 +9959,8 @@ impl DocumentCore {
             combined_paragraphs = paragraphs.iter().chain(en_paras.iter()).cloned().collect();
             let en_composed: Vec<_> = en_paras
                 .iter()
-                .map(|p| crate::renderer::composer::compose_paragraph_in_context(p, &self.styles))
+                .enumerate()
+                .map(|(local, p)| self.compose_endnote_paragraph(sec_idx, local, p))
                 .collect();
             combined_composed = composed
                 .iter()

@@ -3773,6 +3773,7 @@ mod controls;
 mod inline_flow;
 mod notes;
 pub(crate) use notes::endnotes::content::endnote_first_para_render_offset;
+pub(crate) use notes::endnotes::content::endnote_number_is_prefixed;
 /// 회귀 테스트가 미주 단 재생의 이어 하기 판정을 부르는 입구. rhwp 의 API 가 아니다.
 #[doc(hidden)]
 pub use notes::endnotes::replay_resume::{extent_replay_verdict, ExtentReplayProbe};
